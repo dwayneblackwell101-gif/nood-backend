@@ -37,9 +37,13 @@ const SHOPIFY_STORE_DOMAIN =
 const SHOPIFY_STOREFRONT_TOKEN =
   String(process.env.SHOPIFY_STOREFRONT_TOKEN || process.env.SHOPIFY_STOREFRONT_ACCESS_TOKEN || '6ae1a19ca3b9b5d7184d01a2fcb3f397').trim();
 const SHOPIFY_API_VERSION = process.env.SHOPIFY_ADMIN_API_VERSION || '2026-04';
-const CATALOG_DEPLOY_VERSION =
-  Number(process.env.CATALOG_VERSION) || Math.floor(Date.now() / 1000);
-const CATALOG_DEPLOYED_AT = new Date().toISOString();
+let catalogRevision = Math.max(Date.now(), Number(process.env.CATALOG_VERSION) || 0);
+let catalogUpdatedAt = new Date().toISOString();
+
+function invalidateCatalog() {
+  catalogRevision = Math.max(Date.now(), catalogRevision + 1);
+  catalogUpdatedAt = new Date().toISOString();
+}
 
 const SHOPIFY_STOREFRONT_ENDPOINT =
   `https://${SHOPIFY_STORE_DOMAIN}/api/${SHOPIFY_API_VERSION}/graphql.json`;
@@ -408,11 +412,12 @@ router.get('/api/catalog/search', async (req, res) => {
  * Returns a stable catalog version so the app can invalidate local caches.
  */
 router.get('/api/catalog/version', (req, res) => {
+  res.set('Cache-Control', 'no-store');
   return res.json({
     success: true,
-    catalogVersion: CATALOG_DEPLOY_VERSION,
-    catalogUpdatedAt: CATALOG_DEPLOYED_AT,
-    lastSyncAt: CATALOG_DEPLOYED_AT,
+    catalogVersion: catalogRevision,
+    catalogUpdatedAt,
+    lastSyncAt: catalogUpdatedAt,
   });
 });
 
@@ -538,4 +543,4 @@ router.get('/api/catalog/menus/:handle', async (req, res) => {
   }
 });
 
-module.exports = { router, storefrontGraphql };
+module.exports = { router, storefrontGraphql, invalidateCatalog };

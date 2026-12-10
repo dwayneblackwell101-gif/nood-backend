@@ -12,6 +12,7 @@ const {
   normalizeStatus,
 } = require('../utils/tracking');
 const { supabaseAdmin } = require('../utils/supabase-admin');
+const { invalidateCatalog } = require('./catalog');
 
 const router = express.Router();
 
@@ -54,6 +55,14 @@ function verifyShopifyWebhook(req, res, next) {
   req.shopifyShop = shop;
   next();
 }
+
+router.post('/webhooks/products/update', verifyShopifyWebhook, (req, res) => {
+  if (req.shopifyTopic !== 'products/update' && req.shopifyTopic !== 'PRODUCTS_UPDATE') {
+    return res.status(400).json({ error: 'Unexpected Shopify topic' });
+  }
+  invalidateCatalog();
+  return res.status(200).json({ success: true });
+});
 
 // Fulfillment update webhook
 router.post('/webhooks/fulfillments/update', verifyShopifyWebhook, async (req, res) => {
