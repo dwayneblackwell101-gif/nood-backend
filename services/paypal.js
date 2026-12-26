@@ -36,10 +36,26 @@ async function paypalRequest(method, path, data, requestId) {
   return response.data;
 }
 
-function createOrder({ amount, currency, reference }) {
+function createOrder({ amount, currency, reference, mobile, shippingAddress: a }) {
+  const origin = 'https://nood-backend.onrender.com';
+  const source = mobile ? { payment_source: { paypal: { experience_context: {
+    return_url: origin + '/paypal/return',
+    cancel_url: origin + '/paypal/cancel',
+    user_action: 'CONTINUE',
+    shipping_preference: 'SET_PROVIDED_ADDRESS',
+  } } } } : {};
+  const shipping = mobile ? {
+    name: { full_name: a.fullName },
+    address: {
+      address_line_1: a.address1, address_line_2: a.address2 || undefined,
+      admin_area_2: a.city, admin_area_1: a.region || undefined,
+      postal_code: a.postalCode || undefined,
+      country_code: require('../utils/shopify-country').countryCode(a.country),
+    },
+  } : undefined;
   return paypalRequest('post', '/v2/checkout/orders', {
-    intent: 'CAPTURE',
-    purchase_units: [{ reference_id: reference, amount: { currency_code: currency, value: amount } }],
+    intent: 'CAPTURE', ...source,
+    purchase_units: [{ reference_id: reference, shipping, amount: { currency_code: currency, value: amount } }],
   }, `create-${reference}`);
 }
 
@@ -56,4 +72,15 @@ function refundCapture(captureId, { amount, currency, requestId }) {
   );
 }
 
-module.exports = { createOrder, captureOrder, refundCapture };
+let check;
+let expires = 0;
+function liveReady() {
+  if (paypalBaseUrl() !== 'https://api-m.paypal.com') return false;
+  if (!check || Date.now() >= expires) {
+    expires = Date.now() + 60000;
+    check = accessToken().then(() => true, () => false);
+  }
+  return check;
+}
+
+module.exports = { liveReady, createOrder, captureOrder, refundCapture };

@@ -4,7 +4,7 @@ const { createShopifyOrder } = require('../server');
 const { priceCart, moneyToCents } = require('../services/catalog-pricing');
 const paypal = require('../services/paypal');
 const { quotePayPalSettlement } = require('../services/paypal-currency');
-const { savePayment, getPayment } = require('../utils/payment-state');
+const { savePayment, getPayment, claimPayment } = require('../utils/payment-state');
 const { authenticateCustomer } = require('../services/customer-auth');
 const { applyWalletTxn } = require('../utils/reward-ledger');
 const { quoteCart, reserveCoupon, finalizeCoupon, releaseCoupon } = require('../services/promotions');
@@ -41,22 +41,42 @@ function captureSummary(data) {
   };
 }
 
+router.get('/paypal/ready', async (_req, res) => {
+  const ready = await paypal.liveReady();
+  res.set('Cache-Control', 'no-store').status(ready ? 200 : 503).json({ ready });
+});
+
+router.get(['/paypal/return', '/paypal/cancel'], (req, res) => {
+  const message = req.path === '/paypal/return'
+    ? 'Close this window and return to NOOD to finish your payment.'
+    : 'Checkout cancelled. Close this window to return to NOOD.';
+  res.set({ 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' })
+    .send('<meta name="viewport" content="width=device-width, initial-scale=1"><title>NOOD</title><h1>NOOD</h1><p>' + message + '</p>');
+});
+
 router.post('/api/orders', async (req, res) => {
   let reference = '';
   let reserved = false;
   try {
     const body = req.body || {};
+    const mobile = body.checkoutFlow === 'mobile-browser';
+    if (mobile && (!body.shippingAddress?.address1 || !body.shippingAddress?.country || !body.email)) {
+      return res.status(400).json({ message: 'Enter a shipping address and email.' });
+    }
+    if (mobile && !(await paypal.liveReady())) {
+      return res.status(503).json({ message: 'PayPal is temporarily unavailable.' });
+    }
     const resolved = await identity(req);
     const trusted = await quoteCart(body.cartItems || body.cart, body.couponCode, resolved?.userId, { shippingAddress: body.shippingAddress, enforceExpected: true, total: body.total, currency: body.currency });
-    reference = safeString(body.clientOrderId || body.checkoutSessionId) || `nood_${crypto.randomUUID()}`;
+    reference = (!mobile && safeString(body.clientOrderId || body.checkoutSessionId)) || `nood_${crypto.randomUUID()}`;
     if (trusted.coupon && trusted.coupon.source !== 'shopify') {
       await reserveCoupon({ coupon: trusted.coupon, userId: resolved.userId, reference });
       reserved = true;
     }
     const settlement = await quotePayPalSettlement(trusted);
     trusted.paypalSettlement = settlement;
-    const order = await paypal.createOrder({ amount: settlement.amount, currency: settlement.currency, reference });
-    if (!order?.id || order.status !== 'CREATED') throw new Error('PayPal did not create the order');
+    const order = await paypal.createOrder({ amount: settlement.amount, currency: settlement.currency, reference, mobile, shippingAddress: body.shippingAddress });
+    if (!order?.id || !['CREATED', 'PAYER_ACTION_REQUIRED'].includes(order.status)) throw new Error('PayPal did not create the order');
     await savePayment({
       provider_order_id: order.id, provider: 'paypal', user_id: resolved?.userId || null, status: 'created',
       amount: trusted.total, currency: trusted.currency, cart: trusted.lines, quote: trusted,
@@ -92,24 +112,19 @@ router.post('/api/orders/:id/capture', async (req, res) => {
     }
 
     const expectedSettlement = session.quote?.paypalSettlement || { amount: session.amount, currency: session.currency };
-    let summary;
-    if (session.status === 'captured' && session.capture_id) {
-      summary = { id: session.capture_id, status: 'COMPLETED', amount: session.quote?.paypalSettlement?.amount || session.amount, currency: session.quote?.paypalSettlement?.currency || session.currency };
-      paymentCaptured = true;
-    } else {
-      const captured = await paypal.captureOrder(paypalOrderId);
-      summary = captureSummary(captured);
-      if (summary.status !== 'COMPLETED' || !summary.id) throw Object.assign(new Error('PayPal payment was not completed'), { statusCode: 409 });
-      paymentCaptured = true;
-      if (moneyToCents(summary.amount) !== moneyToCents(expectedSettlement.amount) || summary.currency !== expectedSettlement.currency) {
-        throw Object.assign(new Error('PayPal captured amount or currency does not match the trusted order'), { statusCode: 409 });
-      }
-      session = { ...session, status: 'captured', capture_id: summary.id, updated_at: new Date().toISOString() };
-      await savePayment(session);
+    if (session.status !== 'created') {
+      return res.status(409).json({ message: 'Payment is being reviewed. Do not pay again.' });
     }
-    const settlement = session.quote?.paypalSettlement || { amount: session.amount, currency: session.currency };
-    if (moneyToCents(summary.amount) !== moneyToCents(settlement.amount) || summary.currency !== settlement.currency) {
+    const captured = await paypal.captureOrder(paypalOrderId);
+    const summary = captureSummary(captured);
+    if (summary.status !== 'COMPLETED' || !summary.id) throw Object.assign(new Error('PayPal payment was not completed'), { statusCode: 409 });
+    paymentCaptured = true;
+    if (moneyToCents(summary.amount) !== moneyToCents(expectedSettlement.amount) || summary.currency !== expectedSettlement.currency) {
       throw Object.assign(new Error('PayPal captured amount or currency does not match the trusted order'), { statusCode: 409 });
+    }
+    session = { ...session, status: 'captured', capture_id: summary.id, updated_at: new Date().toISOString() };
+    if (!await claimPayment(paypalOrderId, summary.id)) {
+      return res.status(409).json({ message: 'Payment is being processed. Do not pay again.' });
     }
     if (session.coupon_reference) await finalizeCoupon(session.coupon_reference, paypalOrderId);
 
@@ -123,7 +138,10 @@ router.post('/api/orders/:id/capture', async (req, res) => {
     return res.json({ success: true, captureId: summary.id, orderId: paypalOrderId,
       shopify_order_id: shopifyOrder.id, shopify_order_name: shopifyOrder.name, shopify_order: shopifyOrder });
   } catch (error) {
-    console.error('[PAYPAL CAPTURE] failed:', error.response?.data || error.message);
+    if (error.response?.data?.details?.[0]?.issue === 'ORDER_NOT_APPROVED') {
+      return res.status(422).json({ message: 'PayPal approval was not completed.' });
+    }
+    console.error('[PAYPAL CAPTURE] failed:', error.response?.status || error.code);
     if (paymentCaptured) {
       return res.status(409).json({ success: false, payment_received: true,
         status: 'payment_received_order_review', transaction_id: session?.capture_id || '',

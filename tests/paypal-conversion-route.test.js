@@ -3,7 +3,7 @@ const sessions=new Map(); let createdArgs,fulfilledArgs,captureAmount='10.00';
 function mock(p,exports){const id=require.resolve(p); require.cache[id]={id,filename:id,loaded:true,exports};}
 mock('../server',{createShopifyOrder:async args=>{fulfilledArgs=args;return {id:'shop-1',name:'#1'}}});
 mock('../services/paypal',{createOrder:async args=>{createdArgs=args;return {id:'pp-1',status:'CREATED',links:[]}},captureOrder:async()=>({purchase_units:[{payments:{captures:[{id:'capture-1',status:'COMPLETED',amount:{value:captureAmount,currency_code:'USD'}}]}}]})});
-mock('../utils/payment-state',{savePayment:async s=>sessions.set(s.provider_order_id,structuredClone(s)),getPayment:async id=>structuredClone(sessions.get(id))});
+mock('../utils/payment-state',{claimPayment:async(id,capture_id)=>{Object.assign(sessions.get(id),{status:'captured',capture_id});return true;},savePayment:async s=>sessions.set(s.provider_order_id,structuredClone(s)),getPayment:async id=>structuredClone(sessions.get(id))});
 mock('../services/customer-auth',{authenticateCustomer:async()=>null});
 mock('../services/promotions',{quoteCart:async()=>({total:'67.80',currency:'TTD',subtotal:'67.80',lines:[{variantId:'1',quantity:1}]}),reserveCoupon:async()=>{},finalizeCoupon:async()=>{},releaseCoupon:async()=>{}});
 mock('../services/paypal-currency',{quotePayPalSettlement:async()=>({amount:'10.00',currency:'USD',sourceAmount:'67.80',sourceCurrency:'TTD',ttdPerUsd:6.78})});
