@@ -615,6 +615,10 @@ async function testFrontendRouteMapping() {
     { pathname: '/account/special-reward-challenge' }
   );
 
+  assert.ok(mod.isValidNotificationRoute('/account/special-reward-challenge'));
+  assert.deepStrictEqual(mod.notificationToRoute({type:'support-reply'}), {pathname:'/account/support'});
+  assert.deepStrictEqual(mod.notificationToRoute({type:'support-case-update'}), {pathname:'/account/support'});
+
   const order = mod.notificationToRoute({ type: 'order-update', orderId: '42' });
   assert.deepStrictEqual(order, { pathname: '/account/tracking', params: { orderId: '42' } });
 

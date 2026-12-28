@@ -626,7 +626,7 @@ const REGISTRY = [
     trigger: 'POST /api/rewards/referral/attributed (referrer reaches 5 invites)',
     dataSource: 'referral-store.json', targeting: 'the referrer', preference: CATEGORY.REFERRALS,
     priority: PRIORITY.PERSONAL_HIGH, freqCapped: false, dedupeKey: 'referral_referral-qualified_<userId>', inboxStyle: 'Referral',
-    template: { title: '🎉 You qualified', body: 'Claim your reward' }, deepLink: '/account/rewards',
+    template: { title: '🎉 You qualified', body: 'Claim your reward' }, deepLink: '/account/special-reward-challenge',
   },
   {
     type: 'referral-reward', category: CATEGORY.REFERRALS, scope: 'personal', status: 'REAL',

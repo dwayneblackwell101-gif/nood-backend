@@ -17,7 +17,7 @@ async function khielOpenAIReply({ req, messages, apiKey, request, authenticate =
   };
   const provider = providerFactory({ apiKey, request,
     model: process.env.NOOD_AI_TEXT_MODEL || 'gpt-4.1-mini',
-    instructions: INSTRUCTIONS.replace('You are NOOD AI,', 'You are Khiel,') + '\nYour name is Khiel. Keep replies brief and suitable for speaking.',
+    instructions: INSTRUCTIONS.replace('You are NOOD AI,', 'You are Khiel,') + '\nYour name is Khiel. Keep replies brief and suitable for speaking. For a human support request, tell the customer to tap Connect call if it is available. It connects them inside NOOD. Never promise a phone callback. Never ask for verification codes or phone numbers in chat.',
     tools: {
       listRecentOrders: (limit) => call('listRecentOrders', limit),
       getOwnedOrder: (id) => call('getOwnedOrder', id),

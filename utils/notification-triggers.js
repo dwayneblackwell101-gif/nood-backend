@@ -405,7 +405,7 @@ async function fireReferralNotification({ type, userId, email, extra = {} }) {
     'referral-qualified': {
       title: '🎉 You qualified!',
       body: 'Invite 5 friends to claim $10 — you\'re there!',
-      route: '/account/rewards',
+      route: '/account/special-reward-challenge',
     },
     'referral-reward': {
       title: '💰 Referral reward',
