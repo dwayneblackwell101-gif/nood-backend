@@ -328,6 +328,7 @@ app.get('/health/shopify', apiLimiter, async (_req, res) => {
 
 app.use(require('./routes/wipay')({ createShopifyOrder, buildAppRedirect, baseUrl: BACKEND_BASE_URL }));
 app.use(require('./routes/khiel-voice').createVoiceRouter());
+app.use(require('./routes/style-profile').createStyleRouter());
 
 async function createShopifyOrder({
   email,

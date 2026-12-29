@@ -2,6 +2,7 @@ const { openaiProvider, INSTRUCTIONS } = require('./support-assistant/providers/
 const { authenticateCustomer } = require('./customer-auth');
 const { createCustomerSupportTools } = require('./support-assistant/tools');
 const { supabaseAdmin } = require('../utils/supabase-admin');
+const { styleContext } = require('../routes/style-profile');
 
 // Future activation was approved by the user. Keep paid requests OFF until a
 // dedicated key is deliberately supplied; ignore the unrelated old OpenAI key.
@@ -17,7 +18,7 @@ async function khielOpenAIReply({ req, messages, apiKey, request, authenticate =
   };
   const provider = providerFactory({ apiKey, request,
     model: process.env.NOOD_AI_TEXT_MODEL || 'gpt-4.1-mini',
-    instructions: INSTRUCTIONS.replace('You are NOOD AI,', 'You are Khiel,') + '\nYour name is Khiel. Keep replies brief and suitable for speaking.',
+    instructions: INSTRUCTIONS.replace('You are NOOD AI,', 'You are Khiel,') + '\nYour name is Khiel. Keep replies brief and suitable for speaking.' + await styleContext(db, customer),
     tools: {
       listRecentOrders: (limit) => call('listRecentOrders', limit),
       getOwnedOrder: (id) => call('getOwnedOrder', id),
